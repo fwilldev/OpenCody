@@ -9,10 +9,16 @@ struct ModelSearchQuery {
 
     var isEmpty: Bool { terms.isEmpty }
 
-    func matches(providerName: String, providerID: String, modelName: String, modelID: String) -> Bool {
-        let fields = [providerName, providerID, modelName, modelID]
-        return terms.allSatisfy { term in
+    /// True when every term appears (case-insensitively) in at least one field.
+    /// Fields are caller-defined — model rows pass provider/model names and IDs,
+    /// agent rows pass name/description.
+    func matches(_ fields: [String]) -> Bool {
+        terms.allSatisfy { term in
             fields.contains { $0.localizedCaseInsensitiveContains(term) }
         }
+    }
+
+    func matches(providerName: String, providerID: String, modelName: String, modelID: String) -> Bool {
+        matches([providerName, providerID, modelName, modelID])
     }
 }

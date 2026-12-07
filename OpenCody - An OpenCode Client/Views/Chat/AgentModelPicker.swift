@@ -9,6 +9,9 @@ struct AgentModelPicker: View {
     let viewModel: ChatViewModel
     let connectionManager: ConnectionManager
 
+    /// Upper bound on rendered search results before asking the user to narrow the query.
+    private static let maxSearchResults = 50
+
     @State private var showSheet = false
     @State private var agents: [Agent] = []
     @State private var providers: [Provider] = []
@@ -110,9 +113,7 @@ struct AgentModelPicker: View {
 
         NavigationStack {
             List {
-                if query.isEmpty {
-                    agentSection
-                }
+                agentSection(query: query)
 
                 Section("Provider & Model") {
                     if isLoadingLists && connectedProviders.isEmpty {
@@ -124,24 +125,28 @@ struct AgentModelPicker: View {
                             providerDisclosure(provider)
                         }
                     } else {
-                        let results = connectedProviders.compactMap { provider -> ModelSearchResult? in
-                            let matches = sortedModels(for: provider).filter { model in
+                        let hits = connectedProviders.flatMap { provider -> [ModelSearchHit] in
+                            sortedModels(for: provider).compactMap { model in
                                 query.matches(
                                     providerName: provider.name,
                                     providerID: provider.id,
                                     modelName: model.name,
                                     modelID: model.id
-                                )
+                                ) ? ModelSearchHit(provider: provider, model: model) : nil
                             }
-                            return matches.isEmpty ? nil : ModelSearchResult(provider: provider, models: matches)
                         }
-                        if results.isEmpty {
+                        if hits.isEmpty {
                             modelStatusRow("No matching models")
                         } else {
-                            ForEach(results) { result in
-                                ForEach(result.models) { model in
-                                    modelRow(model, provider: result.provider, showProvider: true)
-                                }
+                            // Provider-name queries can match a whole catalog
+                            // (e.g. every OpenRouter model), so cap the list and
+                            // point the user at a narrower query.
+                            let visibleHits = Array(hits.prefix(Self.maxSearchResults))
+                            ForEach(visibleHits) { hit in
+                                modelRow(hit.model, provider: hit.provider, showProvider: true)
+                            }
+                            if hits.count > visibleHits.count {
+                                truncationRow(shown: visibleHits.count, total: hits.count)
                             }
                         }
                     }
@@ -162,30 +167,36 @@ struct AgentModelPicker: View {
         }
     }
 
-    private var agentSection: some View {
+    private func agentSection(query: ModelSearchQuery) -> some View {
+        let visible = visibleAgents(query: query)
+
         Section("Agent") {
-            // Default option
-            Button {
-                viewModel.selectedAgentID = nil
-            } label: {
-                HStack {
-                    Text("Default Agent")
-                        .foregroundStyle(Theme.Colors.cloud)
-                    Spacer()
-                    if viewModel.selectedAgentID == nil {
-                        Image(systemName: "checkmark")
-                            .foregroundStyle(Theme.Colors.cyberBlue)
-                            .font(.subheadline.bold())
+            if query.isEmpty {
+                // Default option
+                Button {
+                    viewModel.selectedAgentID = nil
+                } label: {
+                    HStack {
+                        Text("Default Agent")
+                            .foregroundStyle(Theme.Colors.cloud)
+                        Spacer()
+                        if viewModel.selectedAgentID == nil {
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(Theme.Colors.cyberBlue)
+                                .font(.subheadline.bold())
+                        }
                     }
                 }
+                .listRowBackground(Theme.Colors.graphite)
             }
-            .listRowBackground(Theme.Colors.graphite)
 
             if isLoadingLists && agents.isEmpty {
                 loadingRow
+            } else if visible.isEmpty && !query.isEmpty {
+                modelStatusRow("No matching agents")
             }
 
-            ForEach(agents.filter { !($0.hidden ?? false) }, id: \.name) { agent in
+            ForEach(visible, id: \.name) { agent in
                 Button {
                     viewModel.selectedAgentID = agent.name
                 } label: {
@@ -213,11 +224,20 @@ struct AgentModelPicker: View {
         }
     }
 
-    private struct ModelSearchResult: Identifiable {
-        let provider: Provider
-        let models: [Model]
+    /// Non-hidden agents, filtered by the active search query (name + description).
+    private func visibleAgents(query: ModelSearchQuery) -> [Agent] {
+        agents.filter { agent in
+            !(agent.hidden ?? false)
+                && (query.isEmpty || query.matches([agent.name, agent.description ?? ""]))
+        }
+    }
 
-        var id: String { provider.id }
+    private struct ModelSearchHit: Identifiable {
+        let provider: Provider
+        let model: Model
+
+        /// Model IDs are only unique within a provider, so combine both for identity.
+        var id: String { "\(provider.id)/\(model.id)" }
     }
 
     private func sortedModels(for provider: Provider) -> [Model] {
@@ -283,6 +303,13 @@ struct AgentModelPicker: View {
 
     private func modelStatusRow(_ title: LocalizedStringKey) -> some View {
         Text(title)
+            .font(.subheadline)
+            .foregroundStyle(Theme.Colors.silver)
+            .listRowBackground(Theme.Colors.graphite)
+    }
+
+    private func truncationRow(shown: Int, total: Int) -> some View {
+        Text("Showing \(shown) of \(total) results — keep typing to refine")
             .font(.subheadline)
             .foregroundStyle(Theme.Colors.silver)
             .listRowBackground(Theme.Colors.graphite)

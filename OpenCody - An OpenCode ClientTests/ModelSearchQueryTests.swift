@@ -40,4 +40,22 @@ final class ModelSearchQueryTests: XCTestCase {
             modelName: "Reasoner", modelID: "r1"
         ))
     }
+
+    func testMatchesArbitraryFieldList() {
+        let query = ModelSearchQuery("plan write")
+        // Each term may match a different field.
+        XCTAssertTrue(query.matches(["Plan Writer", "Drafts specs"]))
+        // "write" appears in no field.
+        XCTAssertFalse(query.matches(["Planner", "Reads files"]))
+    }
+
+    func testFiltersAgentsByNameAndDescription() {
+        let query = ModelSearchQuery("review")
+        XCTAssertTrue(query.matches(["code-reviewer", "Reviews diffs before commit"]))
+        XCTAssertFalse(query.matches(["plan-builder", "Builds implementation plans"]))
+        // Terms may match the description alone, not the agent name.
+        XCTAssertTrue(ModelSearchQuery("before commit").matches(
+            ["code-reviewer", "Reviews diffs before commit"]
+        ))
+    }
 }
