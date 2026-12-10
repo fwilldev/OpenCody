@@ -10,6 +10,7 @@ struct ChatView: View {
     let connectionManager: ConnectionManager
     @State private var viewModel: ChatViewModel
     @State private var isAtBottom = true
+    @State private var scrollPhase: ScrollPhase = .idle
     @State private var scrollViewHeight: CGFloat = 0
     @FocusState private var isInputFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -272,6 +273,9 @@ struct ChatView: View {
                 scrollViewHeight = height
             }
             .defaultScrollAnchor(.bottom)
+            .onScrollPhaseChange { _, phase in
+                scrollPhase = phase
+            }
             .onScrollTargetVisibilityChange(idType: String.self) { visibleIDs in
                 viewModel.scrollAnchorID = visibleIDs.contains("bottom") ? nil : visibleIDs.first
             }
@@ -286,9 +290,21 @@ struct ChatView: View {
                     }
                 }
             }
-            .onChange(of: viewModel.isGenerating) { _, newValue in
-                guard newValue else { return }
-                withAnimation(.easeOut(duration: 0.25)) {
+            .onChange(of: viewModel.isGenerating) { _, isGenerating in
+                if isGenerating {
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        proxy.scrollTo("bottom", anchor: .bottom)
+                    }
+                    return
+                }
+
+                // Removing the typing row changes the content height even if no final
+                // scrollTrigger arrives. Re-anchor only if the reader was following.
+                // A programmatic animation can be interrupted; a user gesture shouldn't be.
+                guard isAtBottom, scrollPhase == .idle || scrollPhase == .animating else { return }
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
                     proxy.scrollTo("bottom", anchor: .bottom)
                 }
             }
