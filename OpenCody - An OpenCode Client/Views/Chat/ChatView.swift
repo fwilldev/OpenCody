@@ -9,6 +9,7 @@ struct ChatView: View {
     let session: Session
     let connectionManager: ConnectionManager
     @State private var viewModel: ChatViewModel
+    @AppStorage("chatAutoScroll") private var autoScroll = true
     @State private var isAtBottom = true
     @State private var scrollViewHeight: CGFloat = 0
     @FocusState private var isInputFocused: Bool
@@ -271,7 +272,9 @@ struct ChatView: View {
             } action: { height in
                 scrollViewHeight = height
             }
-            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .alignment)
+            .defaultScrollAnchor(autoScroll ? .bottom : nil, for: .sizeChanges)
             .onScrollTargetVisibilityChange(idType: String.self) { visibleIDs in
                 viewModel.scrollAnchorID = visibleIDs.contains("bottom") ? nil : visibleIDs.first
             }
@@ -280,14 +283,14 @@ struct ChatView: View {
                 isInputFocused = false
             }
             .onChange(of: viewModel.scrollTrigger) { _, _ in
-                if isAtBottom {
+                if autoScroll && isAtBottom {
                     withAnimation(.easeOut(duration: 0.15)) {
                         proxy.scrollTo("bottom", anchor: .bottom)
                     }
                 }
             }
             .onChange(of: viewModel.isGenerating) { _, newValue in
-                guard newValue else { return }
+                guard autoScroll, newValue else { return }
                 withAnimation(.easeOut(duration: 0.25)) {
                     proxy.scrollTo("bottom", anchor: .bottom)
                 }

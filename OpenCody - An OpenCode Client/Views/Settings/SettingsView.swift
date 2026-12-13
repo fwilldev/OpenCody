@@ -17,6 +17,7 @@ struct SettingsView: View {
     /// `nil` until read; re-read on return from the Settings app.
     @State private var notificationStatus: UNAuthorizationStatus?
     @State private var showPrivacy = false
+    @AppStorage("chatAutoScroll") private var autoScroll = true
     @AppStorage("appearancePreference") private var appearancePreference: String = AppearancePreference.system.rawValue
 
     var body: some View {
@@ -56,6 +57,20 @@ struct SettingsView: View {
                         .pickerStyle(.segmented)
                         .labelsHidden()
                         .padding(.top, Theme.Spacing.sm)
+                    }
+
+                    // MARK: - Chat
+                    SettingsSection(title: "Chat") {
+                        Toggle(isOn: $autoScroll) {
+                            SettingsRow(
+                                icon: "arrow.down.to.line",
+                                iconColor: Theme.Colors.cyberBlue,
+                                title: "Auto-scroll chat",
+                                detail: "Follow new output as it arrives",
+                                showChevron: false
+                            )
+                        }
+                        .tint(Theme.Colors.cyberBlue)
                     }
 
                     // MARK: - AI
