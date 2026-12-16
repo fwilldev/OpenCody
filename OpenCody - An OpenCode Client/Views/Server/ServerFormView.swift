@@ -1,4 +1,5 @@
 import SwiftUI
+import VisionKit
 
 /// Add or edit a server: one native form for both, working on a `ServerDraft`.
 ///
@@ -17,6 +18,9 @@ struct ServerFormView: View {
     @State private var detection: Detection = .idle
     @State private var showDeleteConfirmation = false
     @State private var pairingText = ""
+    @State private var showPairingScanner = false
+    @State private var scannedPairingText: String?
+    @State private var showScanConfirmation = false
     @State private var pairing: PairingState = .idle
 
     private enum PairingState: Equatable {
@@ -157,6 +161,25 @@ struct ServerFormView: View {
             .task(id: draft.endpointKey) { await detectVersion() }
             .onChange(of: draft.endpointKey) { testState = .idle }
             .sensoryFeedback(.success, trigger: testState == .success || pairing == .paired)
+            .sheet(isPresented: $showPairingScanner, onDismiss: {
+                if scannedPairingText != nil { showScanConfirmation = true }
+            }) {
+                PairingQRScannerView { text in
+                    scannedPairingText = text
+                    showPairingScanner = false
+                }
+            }
+            .confirmationDialog("Pair with this server?", isPresented: $showScanConfirmation, titleVisibility: .visible) {
+                Button("Pair") {
+                    if let text = scannedPairingText { redeem(text) }
+                    scannedPairingText = nil
+                }
+                Button("Cancel", role: .cancel) { scannedPairingText = nil }
+            } message: {
+                if let text = scannedPairingText, let link = PairingAPI.parse(text) {
+                    Text(link.server.absoluteString)
+                }
+            }
             .confirmationDialog("Delete Server", isPresented: $showDeleteConfirmation, titleVisibility: .visible) {
                 Button("Delete", role: .destructive, action: deleteServer)
             } message: {
@@ -184,6 +207,16 @@ struct ServerFormView: View {
                 .labelStyle(.iconOnly)
                 .buttonBorderShape(.capsule)
             }
+            Button {
+                focus = nil
+                scannedPairingText = nil
+                showPairingScanner = true
+            } label: {
+                Label("Scan Pairing QR Code", systemImage: "qrcode.viewfinder")
+            }
+            .disabled(pairing == .redeeming)
+            .accessibilityIdentifier("server.scanPairingQR")
+
             switch pairing {
             case .idle:
                 EmptyView()
@@ -199,7 +232,7 @@ struct ServerFormView: View {
         } header: {
             Text("Pair (OpenCode 2.x)")
         } footer: {
-            Text("Paste a pairing link from another device or from the server's web app to fill everything in. Or enter the details below.")
+            Text("Scan the QR code from opencode pair, paste a pairing link, or enter the details below.")
         }
     }
 
@@ -244,6 +277,7 @@ struct ServerFormView: View {
     }
 
     private func redeem(_ text: String) {
+        guard pairing != .redeeming else { return }
         guard let link = PairingAPI.parse(text) else {
             pairing = text.trimmingCharacters(in: .whitespaces).isEmpty
                 ? .idle : .failure("That isn't a pairing link (…/auth/connect/…).")
